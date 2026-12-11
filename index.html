@@ -2248,6 +2248,10 @@
                     </div>
                     <div class="form-error" id="productoError"></div>
                     <div class="form-ok" id="productoOk"></div>
+                    <button type="button" class="btn-chico" id="btnIaAyuda"
+                        title="La IA propone un título y descripción usando lo que ya escribiste">
+                        ✨ Generar con IA
+                    </button>
                     <button type="submit" class="submit-button" id="btnPublicar">Publicar</button>
                 </form>
             </div>
@@ -2925,6 +2929,9 @@
                     // Contador de la descripción
                     $('prodDescripcion').addEventListener('input', pintarContadorDescripcion);
 
+                    // Botón de ayuda con IA
+                    $('btnIaAyuda').addEventListener('click', generarPublicacionConIA);
+
                     // Vista previa de la foto
                     $('prodFoto').addEventListener('change', (e) => {
                         const archivo = e.target.files[0];
@@ -3094,6 +3101,70 @@
                     $('btnSalir').addEventListener('click', async () => {
                         await Tienda.cerrarSesion();
                         limpiarAvisos();
+                        pintarSesion();
+                        cargarPublicaciones();
+                    });
+
+                    $('btnGuardarTelefono').addEventListener('click', async () => {
+                        const nombre = $('miNombre').value.trim();
+                        if (!nombre) {
+                            mostrarError('productoError', 'Escribí tu nombre: es lo que ven los compradores.');
+                            $('miNombre').focus();
+                            return;
+                        }
+                        const tel = Tienda.normalizarWhatsApp($('miTelefono').value);
+                        if (tel.length < 8) {
+                            mostrarError('productoError',
+                                'Revisá el número: con prefijo del país y sin signos. Ej: 5491122334456');
+                            $('miTelefono').focus();
+                            return;
+                        }
+                        const btn = $('btnGuardarTelefono');
+                        btn.disabled = true;
+                        btn.textContent = 'Guardando...';
+                        try {
+                            await Tienda.actualizarPerfil(null, { nombre: nombre, telefono: tel });
+                            $('nombreEnSesion').textContent = nombre;
+                            $('datosEnSesion').textContent = nombre + ' · ' + tel;
+                            $('cajaContacto').style.display = 'none';
+                            $('cajaContactoOk').style.display = '';
+                            mostrarOk('productoOk', 'Listo. Ya podés publicar.');
+                            cargarPublicaciones();
+                        } catch (err) {
+                            mostrarError('productoError', mensajeDe(err));
+                        } finally {
+                            btn.disabled = false;
+                            btn.textContent = 'Guardar';
+                        }
+                    });
+
+                    $('btnEditarDatos').addEventListener('click', () => {
+                        $('cajaContactoOk').style.display = 'none';
+                        $('cajaContacto').style.display = '';
+                        $('miNombre').focus();
+                    });
+
+                    $('btnMisPublicaciones').addEventListener('click', () => {
+                        window.location.href = 'mis-publicaciones.html';
+                    });
+
+                    // ---- restaurar sesión ---------------------------------------
+                    Tienda.restaurarSesion()
+                        .then(() => { pintarSesion(); cargarPublicaciones(); })
+                        .catch(() => {});
+
+                    // ---- ajustes del sistema (tope de la descripción) ----------
+                    // Si Supabase está lento o caído, el valor por defecto (300)
+                    // ya está puesto en el HTML: el formulario nunca queda sin tope.
+                    Tienda.ajustes()
+                        .then(aplicarMaxDescripcion)
+                        .catch(() => {});
+                });
+            })();
+        </script>
+</body>
+
+</html>
                         pintarSesion();
                         cargarPublicaciones();
                     });
