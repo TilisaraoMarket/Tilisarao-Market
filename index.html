@@ -2034,21 +2034,7 @@
                             class="commerce-button">Entrar</a>
                     </div>
                 </div>
-                <!-- Apartado del Generador de Tienda Digital -->
-                <div class="section">
-                    <h2>🌐 Generador de Tienda Digital</h2>
-                    <p style="text-align: center; margin-bottom: 1rem; color: #666;">
-                        ¿Quieres crear tu catálogo web de manera rápida y sencilla? Visita nuestro generador de tiendas
-                        digitales.
-                    </p>
-                    <div style="text-align: center;">
-                        <a href="https://tilisaraomarket.github.io/Generador-de-Tienda-Digital/" class="btn-whatsapp"
-                            target="_blank"
-                            style="background: #075e54; color: white; padding: 1rem 2rem; text-decoration: none; border-radius: 25px; display: inline-block; font-weight: bold;">
-                            🌐 Ir al Generador de Tienda Digital
-                        </a>
-                    </div>
-                </div>
+
             </div>
         </section>
 
@@ -2246,12 +2232,17 @@
                             placeholder="Estado, año, medidas, condiciones de entrega..."></textarea>
                         <small id="contadorDescripcion" class="contador-texto">0 / 300</small>
                     </div>
+                    <div style="display:flex; gap:.5rem; flex-wrap:wrap; margin-bottom:.5rem;">
+                        <button type="button" class="btn-chico" id="btnIaAyuda"
+                            style="background:#ede9fe; color:#6d28d9; border:1px solid #c4b5fd;">
+                            ✨ Completar título y descripción con IA
+                        </button>
+                        <small style="color:var(--secondary); align-self:center;">
+                            La IA propone textos; vos los revisás antes de publicar.
+                        </small>
+                    </div>
                     <div class="form-error" id="productoError"></div>
                     <div class="form-ok" id="productoOk"></div>
-                    <button type="button" class="btn-chico" id="btnIaAyuda"
-                        title="La IA propone un título y descripción usando lo que ya escribiste">
-                        ✨ Generar con IA
-                    </button>
                     <button type="submit" class="submit-button" id="btnPublicar">Publicar</button>
                 </form>
             </div>
@@ -2814,6 +2805,70 @@
 
                 const $ = (id) => document.getElementById(id);
 
+                // ---- IA para ayudar a publicar (uso del dueño del sitio) ----
+                // La API key de OpenRouter vive en los secrets de Supabase,
+                // dentro de la Edge Function 'generar-publicacion'.
+                const IA_FUNCTION_URL = SUPABASE_URL + '/functions/v1/generar-publicacion';
+
+                /**
+                 * Pide a la IA un título y una descripción para la publicación.
+                 * Usa lo que el vendedor ya escribió; si no hay nada, le pide
+                 * una descripción breve del producto.
+                 */
+                async function generarPublicacionConIA() {
+                    const btn = $('btnIaAyuda');
+                    btn.disabled = true;
+                    const textoOriginal = btn.textContent;
+                    btn.textContent = 'Generando...';
+                    limpiarAvisos();
+
+                    try {
+                        let detalles = [
+                            $('prodTitulo').value,
+                            $('prodDescripcion').value,
+                            $('prodPrecio').value
+                        ].filter(Boolean).join('\n');
+
+                        if (!detalles) {
+                            detalles = prompt(
+                                'Contame brevemente qué producto querés publicar ' +
+                                '(qué es, marca, modelo, estado, año, medidas...):'
+                            );
+                            if (!detalles) return;
+                        }
+
+                        const maxDesc = Tienda.maxDescripcion();
+                        const respuesta = await fetch(IA_FUNCTION_URL, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'apikey': SUPABASE_ANON_KEY,
+                                'Authorization': 'Bearer ' + SUPABASE_ANON_KEY
+                            },
+                            body: JSON.stringify({ detalles: detalles, maxDescripcion: maxDesc })
+                        });
+
+                        const data = await respuesta.json().catch(() => ({}));
+                        if (!respuesta.ok) {
+                            throw new Error(data.error || ('Error ' + respuesta.status));
+                        }
+
+                        if (data.titulo) $('prodTitulo').value = String(data.titulo).slice(0, 120);
+                        if (data.descripcion) {
+                            $('prodDescripcion').value = String(data.descripcion).slice(0, maxDesc);
+                            pintarContadorDescripcion();
+                        }
+                        mostrarOk('productoOk',
+                            '✨ La IA propuso un texto. Revisalo, ajustalo si querés y publicá.');
+                    } catch (err) {
+                        mostrarError('productoError',
+                            'No se pudo generar con IA: ' + (err.message || err));
+                    } finally {
+                        btn.disabled = false;
+                        btn.textContent = textoOriginal;
+                    }
+                }
+
                 // ---- avisos ----------------------------------------------------
                 function mostrarError(id, texto) {
                     const el = $(id);
@@ -3101,70 +3156,6 @@
                     $('btnSalir').addEventListener('click', async () => {
                         await Tienda.cerrarSesion();
                         limpiarAvisos();
-                        pintarSesion();
-                        cargarPublicaciones();
-                    });
-
-                    $('btnGuardarTelefono').addEventListener('click', async () => {
-                        const nombre = $('miNombre').value.trim();
-                        if (!nombre) {
-                            mostrarError('productoError', 'Escribí tu nombre: es lo que ven los compradores.');
-                            $('miNombre').focus();
-                            return;
-                        }
-                        const tel = Tienda.normalizarWhatsApp($('miTelefono').value);
-                        if (tel.length < 8) {
-                            mostrarError('productoError',
-                                'Revisá el número: con prefijo del país y sin signos. Ej: 5491122334456');
-                            $('miTelefono').focus();
-                            return;
-                        }
-                        const btn = $('btnGuardarTelefono');
-                        btn.disabled = true;
-                        btn.textContent = 'Guardando...';
-                        try {
-                            await Tienda.actualizarPerfil(null, { nombre: nombre, telefono: tel });
-                            $('nombreEnSesion').textContent = nombre;
-                            $('datosEnSesion').textContent = nombre + ' · ' + tel;
-                            $('cajaContacto').style.display = 'none';
-                            $('cajaContactoOk').style.display = '';
-                            mostrarOk('productoOk', 'Listo. Ya podés publicar.');
-                            cargarPublicaciones();
-                        } catch (err) {
-                            mostrarError('productoError', mensajeDe(err));
-                        } finally {
-                            btn.disabled = false;
-                            btn.textContent = 'Guardar';
-                        }
-                    });
-
-                    $('btnEditarDatos').addEventListener('click', () => {
-                        $('cajaContactoOk').style.display = 'none';
-                        $('cajaContacto').style.display = '';
-                        $('miNombre').focus();
-                    });
-
-                    $('btnMisPublicaciones').addEventListener('click', () => {
-                        window.location.href = 'mis-publicaciones.html';
-                    });
-
-                    // ---- restaurar sesión ---------------------------------------
-                    Tienda.restaurarSesion()
-                        .then(() => { pintarSesion(); cargarPublicaciones(); })
-                        .catch(() => {});
-
-                    // ---- ajustes del sistema (tope de la descripción) ----------
-                    // Si Supabase está lento o caído, el valor por defecto (300)
-                    // ya está puesto en el HTML: el formulario nunca queda sin tope.
-                    Tienda.ajustes()
-                        .then(aplicarMaxDescripcion)
-                        .catch(() => {});
-                });
-            })();
-        </script>
-</body>
-
-</html>
                         pintarSesion();
                         cargarPublicaciones();
                     });
